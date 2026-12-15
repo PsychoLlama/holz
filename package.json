@@ -34,7 +34,8 @@
     "prettier": "^3.0.0",
     "semver": "^7.8.5",
     "turbo": "^2.9.16",
-    "typescript": "^7.0.0",
+    "@typescript/native": "npm:typescript@^7.0.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.26.0"
   }
 }
