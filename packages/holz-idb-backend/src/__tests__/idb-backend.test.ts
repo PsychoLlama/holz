@@ -22,13 +22,11 @@ const createLog = (message: string, overrides: Partial<Log> = {}): Log => ({
 /** Declare after the schema context, so it stops before the database goes. */
 const startBackend = (
   schema: DatabaseDefinition,
-  size = 1,
   overrides: Partial<IdbBackendConfig> = {},
 ) => {
   const onError = vi.fn<(error: unknown) => void>();
   const backend = createIdbBackend({
     db: schema,
-    batch: { size },
     retain: Infinity,
     onError,
     ...overrides,
@@ -60,8 +58,40 @@ const waitForLogs = (schema: DatabaseDefinition, logs: Log[]) =>
   });
 
 /**
- * Logs received before the database opens skip batching, so write one and
- * wait for it to land. Returns it, since it's in the database now.
+ * Stall every write to the database. Writes started meanwhile stay in flight.
+ * Returns a function that lets them through. Deleting the database does too,
+ * so a test's cleanup never hangs on it.
+ */
+const holdWrites = async (schema: DatabaseDefinition) => {
+  const database = await openDatabase(schema);
+  const store = database
+    .transaction(schema.table, 'readwrite')
+    .objectStore(schema.table);
+
+  let held = true;
+
+  // A transaction commits once it runs out of requests, so keep one going.
+  const spin = () => {
+    if (held) store.count().onsuccess = spin;
+  };
+
+  const release = () => {
+    held = false;
+    database.close();
+  };
+
+  database.onversionchange = release;
+  spin();
+
+  return release;
+};
+
+const isWrite = ([, mode]: Parameters<IDBDatabase['transaction']>) =>
+  mode === 'readwrite';
+
+/**
+ * Write a log and wait for it to land, which takes a connection. Returns it,
+ * since it's in the database now.
  */
 const waitForConnection = async (
   backend: ReturnType<typeof startBackend>,
@@ -96,11 +126,7 @@ describe('createIdbBackend', () => {
     logs.forEach((log) => backend.processor(log));
     await waitForLogs(context.schema, logs);
 
-    const writes = transaction.mock.calls.filter(
-      ([, mode]) => mode === 'readwrite',
-    );
-
-    expect(writes).toHaveLength(1);
+    expect(transaction.mock.calls.filter(isWrite)).toHaveLength(1);
   });
 
   it('persists logs received after the database opens', async () => {
@@ -116,15 +142,22 @@ describe('createIdbBackend', () => {
     await waitForLogs(context.schema, [first, second]);
   });
 
-  it('writes only full batches once connected', async () => {
+  it('groups logs received during a write into one transaction', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema, 2);
+    using backend = startBackend(context.schema);
     const ready = await waitForConnection(backend, context.schema);
-    const batch = [createLog('first'), createLog('second')];
+    using transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    const logs = ['first', 'second', 'third', 'fourth'].map((message) =>
+      createLog(message),
+    );
 
-    [...batch, createLog('partial')].forEach((log) => backend.processor(log));
+    logs.forEach((log) => backend.processor(log));
+    await waitForLogs(context.schema, [ready, ...logs]);
 
-    await waitForLogs(context.schema, [ready, ...batch]);
+    // The first log goes alone and the rest follow together. If the write
+    // that connected hasn't reported back yet, all four share one instead.
+    const writes = transaction.mock.calls.filter(isWrite).length;
+    expect(writes).toBeLessThanOrEqual(2);
   });
 
   it('shares the database with another backend', async () => {
@@ -179,20 +212,28 @@ describe('createIdbBackend', () => {
     expect(backend.onError).not.toHaveBeenCalled();
   });
 
-  it('keeps the pending batch in order across a reconnect', async () => {
+  it('keeps pending logs in order across a reconnect', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema, 2);
+    using backend = startBackend(context.schema);
     await waitForConnection(backend, context.schema);
+    using add = vi.spyOn(IDBObjectStore.prototype, 'add');
+    await holdWrites(context.schema);
+    const stalled = createLog('stalled');
     const pending = createLog('pending');
     const later = [createLog('second'), createLog('third')];
 
-    backend.processor(pending); // Half a batch.
+    // Get one write in flight, so the next log has to wait behind it.
+    backend.processor(stalled);
+    await vi.waitFor(() => expect(add).toHaveBeenCalledWith(stalled));
+    backend.processor(pending);
+
     await deleteDatabase(context.schema.name);
 
     // Whether these arrive before or after reconnecting, they belong after
     // the pending log.
     later.forEach((log) => backend.processor(log));
 
+    // The stalled log was already on its way to the database that's gone.
     await waitForLogs(context.schema, [pending, ...later]);
     expect(backend.onError).not.toHaveBeenCalled();
   });
@@ -236,30 +277,34 @@ describe('createIdbBackend', () => {
     await expect(readLogs(context.schema)).resolves.toEqual([first]);
   });
 
-  it('writes the pending batch when closing', async () => {
+  it('writes pending logs when closing', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema, 2);
+    using backend = startBackend(context.schema);
     const ready = await waitForConnection(backend, context.schema);
-    const pending = createLog('pending');
+    const logs = [createLog('in flight'), createLog('pending')];
 
-    backend.processor(pending);
+    logs.forEach((log) => backend.processor(log));
     backend.close();
 
-    await waitForLogs(context.schema, [ready, pending]);
+    await waitForLogs(context.schema, [ready, ...logs]);
   });
 
-  it('writes the pending batch when flushed', async () => {
+  it('writes pending logs when flushed, despite a write in flight', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema, 2);
+    using backend = startBackend(context.schema);
     const ready = await waitForConnection(backend, context.schema);
-    const pending = createLog('pending');
+    using add = vi.spyOn(IDBObjectStore.prototype, 'add');
+    const release = await holdWrites(context.schema);
+    const logs = [createLog('in flight'), createLog('pending')];
 
-    backend.processor(pending);
-    await expect(readLogs(context.schema)).resolves.toEqual([ready]);
-
+    logs.forEach((log) => backend.processor(log));
     backend.flush();
 
-    await waitForLogs(context.schema, [ready, pending]);
+    // Both are with the database before any write could have finished.
+    expect(add.mock.calls).toEqual(logs.map((log) => [log]));
+
+    release();
+    await waitForLogs(context.schema, [ready, ...logs]);
   });
 
   it('keeps persisting after a flush', async () => {

@@ -1,10 +1,6 @@
 import type { Log, LogProcessor } from '@holz/core';
-import {
-  createBatcher,
-  createBuffer,
-  createRouter,
-} from '@holz/core/functions';
-import type { LogBatcherOptions, LogBufferOptions } from '@holz/core/functions';
+import { createBuffer, createRouter } from '@holz/core/functions';
+import type { LogBufferOptions } from '@holz/core/functions';
 
 import { connect, defineDatabase, insert } from './database/internal';
 import type { DatabaseDefinition } from './database/internal';
@@ -19,9 +15,6 @@ export interface IdbBackendConfig {
 
   /** Holds logs while the database opens. Unlimited by default. */
   buffer?: LogBufferOptions;
-
-  /** Groups logs into batches, each written in a single transaction. */
-  batch: Pick<LogBatcherOptions, 'size'>;
 
   /**
    * Max number of logs to retain. Discards the earliest written first, which
@@ -42,15 +35,15 @@ export interface IdbBackend {
   processor: LogProcessor;
 
   /**
-   * Write the pending batch now, without waiting for it to fill. Call this
-   * when the app may stop soon, such as when the page is hidden. Logs still
-   * waiting on the database to open aren't written.
+   * Write every pending log now, without waiting for the write in flight.
+   * Call this when the app may stop soon, such as when the page is hidden.
+   * Logs still waiting on the database to open aren't written.
    */
   flush: () => void;
 
   /**
-   * Write any pending batch, then disconnect from the database and discard all
-   * logs from then on.
+   * Write every pending log, then disconnect from the database and discard
+   * all logs from then on.
    */
   close: () => void;
 }
@@ -58,39 +51,62 @@ export interface IdbBackend {
 /**
  * Create the holz backend. Holds logs until the database opens, and discards
  * them if it can't.
+ *
+ * A log is written as soon as it arrives, unless a write is already in
+ * flight. Logs that arrive meanwhile wait, then go out together in the next
+ * transaction. Quiet apps persist each log right away, and busy ones group
+ * their writes by however long the database takes.
  */
 export const createIdbBackend = ({
   db = defineDatabase('@holz', 'logs'),
-  batch: batchOptions,
   buffer: bufferOptions,
   retain,
   onError,
 }: IdbBackendConfig): IdbBackend => {
   let connection: IDBDatabase | null = null;
 
-  // Called when:
-  // - DB (re)connects with buffered logs.
-  // - Batch size is met.
-  // - Explicitly flushed or closed.
-  //
-  // Caller responsible for ensuring a live connection before invocation.
-  const write = (logs: Log[]) => {
-    insert(connection!, logs, { db, retain }).catch(onError);
+  // Logs waiting on the writes in flight. Only fills while connected.
+  let pending: Log[] = [];
+  let inFlight = 0;
+
+  // Write every pending log in one transaction.
+  const commit = () => {
+    if (!connection || !pending.length) return;
+
+    const logs = pending;
+    pending = [];
+    inFlight += 1;
+
+    void insert(connection, logs, { db, retain })
+      .catch(onError)
+      .finally(() => {
+        inFlight -= 1;
+        pump(); // Whatever arrived meanwhile goes next.
+      });
   };
 
-  const batch = createBatcher({ ...batchOptions, sink: write });
+  // One write at a time. IndexedDB would queue more, but holding back is
+  // what lets the logs behind a slow write share a transaction.
+  const pump = () => {
+    if (!inFlight) commit();
+  };
 
-  const { clear: clearBuffer, processor: buffer } = createBuffer(bufferOptions);
+  const enqueue: LogProcessor = (log) => {
+    pending.push(log);
+    pump();
+  };
+
+  const { clear, processor: buffer } = createBuffer(bufferOptions);
   const { select, processor: router } = createRouter('buffer', {
     buffer, // Queue while connecting.
-    db: batch.processor, // Persist to IndexedDB.
+    db: enqueue, // Persist to IndexedDB.
     noop: () => {}, // Terminal state. Drops logs.
   });
 
   const discardAndYield = () => {
     select('noop'); // Ignore future logs.
-    batch.clear(); // Clear pending batch.
-    clearBuffer(); // Clear queued logs.
+    pending = []; // Clear logs waiting on a write.
+    clear(); // Clear queued logs.
   };
 
   const disconnect = connect({
@@ -104,11 +120,13 @@ export const createIdbBackend = ({
       select(connection ? 'db' : 'buffer');
 
       if (connection) {
-        const buffered = clearBuffer();
-        if (buffered.length) write(buffered);
+        pending = clear();
+        pump();
       } else {
-        // Move uncommitted logs to the buffer.
-        batch.clear().forEach(buffer);
+        // Move unwritten logs to the buffer. A write in flight still
+        // finishes: closing a connection waits for its transactions.
+        pending.forEach(buffer);
+        pending = [];
       }
     },
 
@@ -119,16 +137,13 @@ export const createIdbBackend = ({
     },
   });
 
-  // Batches only fill while connected, so there's nothing to write otherwise.
-  const flush = () => {
-    if (connection) batch.flush();
-  };
-
   const close = () => {
-    flush();
+    commit();
     disconnect();
     discardAndYield();
   };
 
-  return { processor: router, flush, close };
+  // Skips the queue: the app may stop before the write in flight reports
+  // back. IndexedDB still runs the two in order.
+  return { processor: router, flush: commit, close };
 };
