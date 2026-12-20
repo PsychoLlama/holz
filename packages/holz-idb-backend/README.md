@@ -20,14 +20,13 @@ import { createLogger } from '@holz/core';
 import { createIdbBackend, defineDatabase } from '@holz/idb-backend';
 
 const { close, flush, processor } = createIdbBackend({
-  batch: { size: 50 },
   retain: 10_000,
   onError: console.error,
 
   // OPTIONAL: Configure where logs are stored along with custom indexes.
   db: defineDatabase('@holz', 'logs', (migrations) => migrations),
 
-  // OPTIONAL: Limit how many logs queue while waiting for the DB to open.
+  // OPTIONAL: Limit how many logs queue while waiting to be written.
   buffer: { capacity: 1_000 },
 });
 
@@ -36,17 +35,16 @@ const logger = createLogger(processor);
 
 ## Options
 
-- `batch.size`: How many logs make a full batch.
 - `retain`: Max number of logs to keep. See [Retention](#retention).
 - `onError`: Receives errors, such as a database that fails to open or a log that can't be serialized.
-- `buffer.capacity` (optional): How many logs to hold while the database opens. Unbounded by default. Once full, new logs overwrite the oldest.
+- `buffer.capacity` (optional): How many logs to hold while the database opens or a write is in flight. Unbounded by default. Once full, new logs overwrite the oldest.
 - `db` (optional): Where logs are persisted. See [Customizing the Database](#customizing-the-database). Defaults to the `logs` table in the `@holz` database.
 
 ## Batching and Close Events
 
-Logs persist in batches. If the process or tab closes before a batch is filled, **pending logs will be lost**.
+Logs are written as soon as the code that logged them yields, so a burst shares one transaction. If a write is already in flight, new logs wait for it to finish, then go out together in a single transaction. Quiet apps persist each log right away, and busy apps batch by however long the database takes.
 
-Guard the case by detecting a closing page and explicitly flushing the queue:
+If the process or tab closes while logs are waiting, **those logs will be lost**. Guard the case by detecting a closing page and explicitly flushing the queue:
 
 ```typescript
 document.addEventListener('visibilitychange', () => {
@@ -54,11 +52,15 @@ document.addEventListener('visibilitychange', () => {
 });
 ```
 
-Flushing only writes the pending batch. Logs still waiting for the database to open are lost if the page closes first.
+Flushing writes every waiting log without waiting for the write in flight. Logs still waiting for the database to open are lost if the page closes first.
 
-This only works for the main thread. Web Workers have no close signal and need to be messaged.
+Both `flush()` and `close()` return a promise that resolves once those writes finish. It never rejects: failures go to `onError`.
 
-Service Workers are harder: they can terminate at any time. Consider setting batch size to `1` (write immediately) or accept the potential data loss.
+This only works for the main thread. Web Workers have no close signal and need to be messaged. Service Workers can terminate at any time, but stay alive for work passed to [`waitUntil`](https://developer.mozilla.org/en-US/docs/Web/API/ExtendableEvent/waitUntil):
+
+```typescript
+event.waitUntil(handleEvent().finally(flush));
+```
 
 ## Retention
 
@@ -151,4 +153,4 @@ import { deleteDatabase } from '@holz/idb-backend/database';
 await deleteDatabase('@holz');
 ```
 
-Note: a live backend reconnects as soon as the database is deleted, which recreates it empty. Call `close()` first to stop it.
+Note: a live backend reconnects as soon as the database is deleted, which recreates it empty. Call `await close()` first to stop it.

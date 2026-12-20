@@ -2,6 +2,7 @@ import { level } from '@holz/core';
 import type { Log } from '@holz/core';
 
 import { insert } from '../insert';
+import { openOrUpgrade } from '../open';
 import { promisifyRequest } from '../promise';
 import { openDatabaseContext } from './fixtures';
 import type { DatabaseContext } from './fixtures';
@@ -27,6 +28,14 @@ const readLogs = ({ database, schema }: DatabaseContext): Promise<Log[]> =>
       .transaction(schema.table)
       .objectStore(schema.table)
       .getAll() as IDBRequest<Log[]>,
+  );
+
+const readKeys = ({ database, schema }: DatabaseContext): Promise<number[]> =>
+  promisifyRequest(
+    database
+      .transaction(schema.table)
+      .objectStore(schema.table)
+      .getAllKeys() as IDBRequest<number[]>,
   );
 
 const save = (
@@ -78,6 +87,39 @@ describe('insert', () => {
     await save(context, [createLog()], 0);
 
     await expect(readLogs(context)).resolves.toEqual([]);
+  });
+
+  // Stands in for the page, workers, and service worker writing at once. They
+  // only ever meet through their connections.
+  it('holds the retain limit across concurrent connections', async () => {
+    await using context = await openDatabaseContext();
+    const { schema } = context;
+    const retain = 25;
+
+    const peers = await Promise.all(
+      Array.from({ length: 4 }, () => openOrUpgrade(schema)),
+    );
+
+    // Interleave every peer's writes, varying batch sizes so the transactions
+    // never fall into step with the limit.
+    const writes = [...Array(100).keys()].map((round) =>
+      peers.map((database, peer) => {
+        const size = 1 + ((round + peer) % 9);
+        const logs = Array.from({ length: size }, () => createLog());
+
+        return insert(database, logs, { db: schema, retain });
+      }),
+    );
+
+    await Promise.all(writes.flat());
+    peers.forEach((database) => database.close());
+
+    const keys = await readKeys(context);
+
+    // Exactly the newest `retain` logs: keys come back sorted and unique, so
+    // a full count over that span leaves no room for a gap.
+    expect(keys).toHaveLength(retain);
+    expect(keys.at(-1)! - keys[0]).toBe(retain - 1);
   });
 
   it('saves the rest of the batch around a log it cannot save', async () => {
