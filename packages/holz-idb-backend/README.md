@@ -26,7 +26,7 @@ const { close, flush, processor } = createIdbBackend({
   // OPTIONAL: Configure where logs are stored along with custom indexes.
   db: defineDatabase('@holz', 'logs', (migrations) => migrations),
 
-  // OPTIONAL: Limit how many logs queue while waiting for the DB to open.
+  // OPTIONAL: Limit how many logs queue while waiting to be written.
   buffer: { capacity: 1_000 },
 });
 
@@ -37,7 +37,7 @@ const logger = createLogger(processor);
 
 - `retain`: Max number of logs to keep. See [Retention](#retention).
 - `onError`: Receives errors, such as a database that fails to open or a log that can't be serialized.
-- `buffer.capacity` (optional): How many logs to hold while the database opens. Unbounded by default. Once full, new logs overwrite the oldest.
+- `buffer.capacity` (optional): How many logs to hold while the database opens or a write is in flight. Unbounded by default. Once full, new logs overwrite the oldest.
 - `db` (optional): Where logs are persisted. See [Customizing the Database](#customizing-the-database). Defaults to the `logs` table in the `@holz` database.
 
 ## Batching and Close Events

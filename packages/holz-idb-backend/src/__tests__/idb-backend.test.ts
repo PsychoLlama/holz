@@ -196,6 +196,27 @@ describe('createIdbBackend', () => {
     expect(second.onError).not.toHaveBeenCalled();
   });
 
+  it('drops the oldest pending logs beyond the buffer capacity', async () => {
+    await using context = createSchemaContext();
+    using backend = startBackend(context.schema, { buffer: { capacity: 2 } });
+    const ready = await waitForConnection(backend, context.schema);
+    using add = vi.spyOn(IDBObjectStore.prototype, 'add');
+    const release = await holdWrites(context.schema);
+    const stalled = createLog('stalled');
+    const [dropped, ...kept] = ['first', 'second', 'third'].map((message) =>
+      createLog(message),
+    );
+
+    // Out of the buffer and in flight, so it no longer counts.
+    backend.processor(stalled);
+    await vi.waitFor(() => expect(add).toHaveBeenCalledWith(stalled));
+
+    [dropped, ...kept].forEach((log) => backend.processor(log));
+    release();
+
+    await waitForLogs(context.schema, [ready, stalled, ...kept]);
+  });
+
   it('keeps persisting after the database is deleted', async () => {
     await using context = createSchemaContext();
     using backend = startBackend(context.schema);
