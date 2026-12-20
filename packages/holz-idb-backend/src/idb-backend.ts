@@ -42,14 +42,17 @@ export interface IdbBackend {
    * Write every pending log now, without waiting for the write in flight.
    * Call this when the app may stop soon, such as when the page is hidden.
    * Logs still waiting on the database to open aren't written.
+   *
+   * Resolves once every write it started or found in flight has finished.
+   * Never rejects: failures go to `onError`.
    */
-  flush: () => void;
+  flush: () => Promise<void>;
 
   /**
    * Write every pending log, then disconnect from the database and discard
-   * all logs from then on.
+   * all logs from then on. Resolves like {@link IdbBackend.flush}.
    */
-  close: () => void;
+  close: () => Promise<void>;
 }
 
 /**
@@ -69,32 +72,39 @@ export const createIdbBackend = ({
 }: IdbBackendConfig): IdbBackend => {
   let connection: IDBDatabase | null = null;
   let closed = false;
-  let inFlight = 0;
+
+  // Writes in flight. Usually one, or two after a flush.
+  const writes = new Set<Promise<void>>();
 
   // Logs waiting on a connection or on the writes in flight.
   const { clear, processor: buffer } = createBuffer(bufferOptions);
 
   // Write every pending log in one transaction.
-  const flush = () => {
-    if (!connection) return;
-
+  const write = (database: IDBDatabase) => {
     const logs = clear();
     if (!logs.length) return;
 
-    inFlight += 1;
-
-    void insert(connection, logs, { db, retain })
+    const pending = insert(database, logs, { db, retain })
       .catch(onError)
       .finally(() => {
-        inFlight -= 1;
+        writes.delete(pending);
         pump(); // Whatever arrived meanwhile goes next.
       });
+
+    writes.add(pending);
+  };
+
+  const flush = async () => {
+    if (connection) write(connection);
+
+    // Only the writes in flight right now. Later ones aren't this call's.
+    await Promise.all(writes);
   };
 
   // One write at a time. IndexedDB would queue more, but holding back is
   // what lets the logs behind a slow write share a transaction.
   const pump = () => {
-    if (!inFlight) flush();
+    if (connection && !writes.size) write(connection);
   };
 
   const processor: LogProcessor = (log) => {
@@ -132,9 +142,11 @@ export const createIdbBackend = ({
   });
 
   const close = () => {
-    flush();
+    const flushed = flush();
     disconnect();
     discardAndYield();
+
+    return flushed;
   };
 
   // Skips the queue: the app may stop before the write in flight reports

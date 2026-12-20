@@ -32,7 +32,7 @@ const startBackend = (
     ...overrides,
   });
 
-  return { ...backend, onError, [Symbol.dispose]: backend.close };
+  return { ...backend, onError, [Symbol.asyncDispose]: backend.close };
 };
 
 const openDatabase = (schema: DatabaseDefinition) => openCurrent(schema);
@@ -108,7 +108,7 @@ const waitForConnection = async (
 describe('createIdbBackend', () => {
   it('persists logs received before the database opens', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     const logs = [createLog('first'), createLog('second')];
 
     logs.forEach((log) => backend.processor(log));
@@ -120,7 +120,7 @@ describe('createIdbBackend', () => {
   it('writes logs received before the database opens in one transaction', async () => {
     await using context = createSchemaContext();
     using transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     const logs = [createLog('first'), createLog('second'), createLog('third')];
 
     logs.forEach((log) => backend.processor(log));
@@ -131,7 +131,7 @@ describe('createIdbBackend', () => {
 
   it('persists logs received after the database opens', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     const first = createLog('first');
     const second = createLog('second');
 
@@ -144,8 +144,9 @@ describe('createIdbBackend', () => {
 
   it('groups logs received during a write into one transaction', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     const ready = await waitForConnection(backend, context.schema);
+    await backend.flush(); // Nothing in flight from here.
     using transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
     const logs = ['first', 'second', 'third', 'fourth'].map((message) =>
       createLog(message),
@@ -154,16 +155,14 @@ describe('createIdbBackend', () => {
     logs.forEach((log) => backend.processor(log));
     await waitForLogs(context.schema, [ready, ...logs]);
 
-    // The first log goes alone and the rest follow together. If the write
-    // that connected hasn't reported back yet, all four share one instead.
-    const writes = transaction.mock.calls.filter(isWrite).length;
-    expect(writes).toBeLessThanOrEqual(2);
+    // The first log goes alone and the rest follow together.
+    expect(transaction.mock.calls.filter(isWrite)).toHaveLength(2);
   });
 
   it('shares the database with another backend', async () => {
     await using context = createSchemaContext();
-    using first = startBackend(context.schema);
-    using second = startBackend(context.schema);
+    await using first = startBackend(context.schema);
+    await using second = startBackend(context.schema);
     const fromFirst = [createLog('first-a'), createLog('first-b')];
     const fromSecond = [createLog('second-a'), createLog('second-b')];
 
@@ -198,7 +197,9 @@ describe('createIdbBackend', () => {
 
   it('drops the oldest pending logs beyond the buffer capacity', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema, { buffer: { capacity: 2 } });
+    await using backend = startBackend(context.schema, {
+      buffer: { capacity: 2 },
+    });
     const ready = await waitForConnection(backend, context.schema);
     using add = vi.spyOn(IDBObjectStore.prototype, 'add');
     const release = await holdWrites(context.schema);
@@ -219,7 +220,7 @@ describe('createIdbBackend', () => {
 
   it('keeps persisting after the database is deleted', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     const first = createLog('first');
     const second = createLog('second');
 
@@ -235,7 +236,7 @@ describe('createIdbBackend', () => {
 
   it('keeps pending logs in order across a reconnect', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     await waitForConnection(backend, context.schema);
     using add = vi.spyOn(IDBObjectStore.prototype, 'add');
     await holdWrites(context.schema);
@@ -270,7 +271,7 @@ describe('createIdbBackend', () => {
           void transaction.objectStore(table).createIndex('by-level', 'level'),
       },
     ]);
-    using backend = startBackend(schema);
+    await using backend = startBackend(schema);
     const log = createLog('first');
 
     backend.processor(log);
@@ -286,59 +287,98 @@ describe('createIdbBackend', () => {
 
   it('discards logs received after closing', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     const first = createLog('first');
 
     backend.processor(first);
     await waitForLogs(context.schema, [first]);
 
-    backend.close();
+    await backend.close();
     backend.processor(createLog('late'));
 
     await expect(readLogs(context.schema)).resolves.toEqual([first]);
   });
 
-  it('writes pending logs when closing', async () => {
-    await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
-    const ready = await waitForConnection(backend, context.schema);
-    const logs = [createLog('in flight'), createLog('pending')];
-
-    logs.forEach((log) => backend.processor(log));
-    backend.close();
-
-    await waitForLogs(context.schema, [ready, ...logs]);
-  });
-
   it('writes pending logs when flushed, despite a write in flight', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     const ready = await waitForConnection(backend, context.schema);
     using add = vi.spyOn(IDBObjectStore.prototype, 'add');
     const release = await holdWrites(context.schema);
     const logs = [createLog('in flight'), createLog('pending')];
 
     logs.forEach((log) => backend.processor(log));
-    backend.flush();
+    const flushed = backend.flush();
 
     // Both are with the database before any write could have finished.
     expect(add.mock.calls).toEqual(logs.map((log) => [log]));
 
     release();
-    await waitForLogs(context.schema, [ready, ...logs]);
+    await flushed;
+    await expect(readLogs(context.schema)).resolves.toEqual([ready, ...logs]);
+  });
+
+  it('resolves a flush once its logs are written', async () => {
+    await using context = createSchemaContext();
+    await using backend = startBackend(context.schema);
+    const ready = await waitForConnection(backend, context.schema);
+    const logs = [createLog('in flight'), createLog('pending')];
+
+    logs.forEach((log) => backend.processor(log));
+    await backend.flush();
+
+    await expect(readLogs(context.schema)).resolves.toEqual([ready, ...logs]);
+  });
+
+  it('resolves a flush with nothing to write', async () => {
+    await using context = createSchemaContext();
+    await using backend = startBackend(context.schema);
+
+    await expect(backend.flush()).resolves.toBeUndefined(); // Not open yet.
+    await waitForConnection(backend, context.schema);
+    await expect(backend.flush()).resolves.toBeUndefined();
+  });
+
+  it('resolves a flush whose write fails', async () => {
+    await using context = createSchemaContext();
+    await using backend = startBackend(context.schema);
+    await waitForConnection(backend, context.schema);
+
+    backend.processor(
+      createLog('uncloneable', {
+        context: { uncloneable: () => {} } as unknown as Log['context'],
+      }),
+    );
+
+    await expect(backend.flush()).resolves.toBeUndefined();
+    expect(backend.onError).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'DataCloneError' }),
+    );
+  });
+
+  it('resolves a close once its logs are written', async () => {
+    await using context = createSchemaContext();
+    await using backend = startBackend(context.schema);
+    const ready = await waitForConnection(backend, context.schema);
+    const logs = [createLog('in flight'), createLog('pending')];
+
+    logs.forEach((log) => backend.processor(log));
+    await backend.close();
+
+    await expect(readLogs(context.schema)).resolves.toEqual([ready, ...logs]);
   });
 
   it('keeps persisting after a flush', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
     const first = createLog('first');
     const second = createLog('second');
 
-    backend.flush(); // Before the database opens.
+    await backend.flush(); // Before the database opens.
     backend.processor(first);
     await waitForLogs(context.schema, [first]);
 
-    backend.flush();
+    await backend.flush();
     backend.processor(second);
     await waitForLogs(context.schema, [first, second]);
     expect(backend.onError).not.toHaveBeenCalled();
@@ -346,7 +386,7 @@ describe('createIdbBackend', () => {
 
   it('reports a batch that fails to write', async () => {
     await using context = createSchemaContext();
-    using backend = startBackend(context.schema);
+    await using backend = startBackend(context.schema);
 
     backend.processor(
       createLog('uncloneable', {

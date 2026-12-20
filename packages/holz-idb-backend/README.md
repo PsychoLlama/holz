@@ -54,7 +54,13 @@ document.addEventListener('visibilitychange', () => {
 
 Flushing writes every waiting log without waiting for the write in flight. Logs still waiting for the database to open are lost if the page closes first.
 
-This only works for the main thread. Web Workers have no close signal and need to be messaged. Service Workers can terminate at any time.
+Both `flush()` and `close()` return a promise that resolves once those writes finish. It never rejects: failures go to `onError`.
+
+This only works for the main thread. Web Workers have no close signal and need to be messaged. Service Workers can terminate at any time, but stay alive for work passed to [`waitUntil`](https://developer.mozilla.org/en-US/docs/Web/API/ExtendableEvent/waitUntil):
+
+```typescript
+event.waitUntil(handleEvent().finally(flush));
+```
 
 ## Retention
 
@@ -147,4 +153,4 @@ import { deleteDatabase } from '@holz/idb-backend/database';
 await deleteDatabase('@holz');
 ```
 
-Note: a live backend reconnects as soon as the database is deleted, which recreates it empty. Call `close()` first to stop it.
+Note: a live backend reconnects as soon as the database is deleted, which recreates it empty. Call `await close()` first to stop it.
