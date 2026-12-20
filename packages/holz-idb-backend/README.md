@@ -42,7 +42,7 @@ const logger = createLogger(processor);
 
 ## Batching and Close Events
 
-Logs are written as soon as they arrive. If a write is already in flight, new logs wait for it to finish, then go out together in a single transaction. Quiet apps persist each log right away, and busy apps batch by however long the database takes.
+Logs are written as soon as the code that logged them yields, so a burst shares one transaction. If a write is already in flight, new logs wait for it to finish, then go out together in a single transaction. Quiet apps persist each log right away, and busy apps batch by however long the database takes.
 
 If the process or tab closes while logs are waiting, **those logs will be lost**. Guard the case by detecting a closing page and explicitly flushing the queue:
 

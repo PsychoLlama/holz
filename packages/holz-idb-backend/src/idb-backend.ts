@@ -59,10 +59,10 @@ export interface IdbBackend {
  * Create the holz backend. Holds logs until the database opens, and discards
  * them if it can't.
  *
- * A log is written as soon as it arrives, unless a write is already in
- * flight. Logs that arrive meanwhile wait, then go out together in the next
- * transaction. Quiet apps persist each log right away, and busy ones group
- * their writes by however long the database takes.
+ * A log is written as soon as the code that logged it yields, unless a write
+ * is already in flight. Logs that arrive meanwhile wait, then go out together
+ * in the next transaction. Quiet apps persist each log right away, and busy
+ * ones group their writes by however long the database takes.
  */
 export const createIdbBackend = ({
   db = defineDatabase('@holz', 'logs'),
@@ -111,7 +111,10 @@ export const createIdbBackend = ({
     if (closed) return;
 
     buffer(log);
-    pump();
+
+    // Not yet: logs from the same burst are likely right behind this one.
+    // The first microtask writes them all and the rest find nothing to do.
+    queueMicrotask(pump);
   };
 
   // Terminal. Happens on fatal errors or when explicitly closed.

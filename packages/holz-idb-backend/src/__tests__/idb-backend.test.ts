@@ -142,21 +142,45 @@ describe('createIdbBackend', () => {
     await waitForLogs(context.schema, [first, second]);
   });
 
+  it('writes logs received together in one transaction', async () => {
+    await using context = createSchemaContext();
+    await using backend = startBackend(context.schema);
+    const ready = await waitForConnection(backend, context.schema);
+    await backend.flush(); // Nothing in flight from here.
+    using transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    const logs = [createLog('first'), createLog('second'), createLog('third')];
+
+    logs.forEach((log) => backend.processor(log));
+    await waitForLogs(context.schema, [ready, ...logs]);
+
+    expect(transaction.mock.calls.filter(isWrite)).toHaveLength(1);
+  });
+
   it('groups logs received during a write into one transaction', async () => {
     await using context = createSchemaContext();
     await using backend = startBackend(context.schema);
     const ready = await waitForConnection(backend, context.schema);
     await backend.flush(); // Nothing in flight from here.
     using transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
-    const logs = ['first', 'second', 'third', 'fourth'].map((message) =>
-      createLog(message),
-    );
+    using add = vi.spyOn(IDBObjectStore.prototype, 'add');
+    const release = await holdWrites(context.schema);
+    const stalled = createLog('stalled');
+    const logs = [createLog('first'), createLog('second'), createLog('third')];
 
-    logs.forEach((log) => backend.processor(log));
-    await waitForLogs(context.schema, [ready, ...logs]);
+    backend.processor(stalled);
+    await vi.waitFor(() => expect(add).toHaveBeenCalledWith(stalled));
 
-    // The first log goes alone and the rest follow together.
-    expect(transaction.mock.calls.filter(isWrite)).toHaveLength(2);
+    // Apart, so only the write in flight can be what groups them.
+    for (const log of logs) {
+      backend.processor(log);
+      await Promise.resolve();
+    }
+
+    release();
+    await waitForLogs(context.schema, [ready, stalled, ...logs]);
+
+    // `holdWrites` took one of its own before the spy's two.
+    expect(transaction.mock.calls.filter(isWrite)).toHaveLength(3);
   });
 
   it('shares the database with another backend', async () => {
@@ -305,13 +329,18 @@ describe('createIdbBackend', () => {
     const ready = await waitForConnection(backend, context.schema);
     using add = vi.spyOn(IDBObjectStore.prototype, 'add');
     const release = await holdWrites(context.schema);
-    const logs = [createLog('in flight'), createLog('pending')];
+    const stalled = createLog('in flight');
+    const pending = createLog('pending');
+    const logs = [stalled, pending];
 
-    logs.forEach((log) => backend.processor(log));
+    backend.processor(stalled);
+    await vi.waitFor(() => expect(add).toHaveBeenCalledWith(stalled));
+
+    backend.processor(pending);
     const flushed = backend.flush();
 
-    // Both are with the database before any write could have finished.
-    expect(add.mock.calls).toEqual(logs.map((log) => [log]));
+    // With the database already, though no write could have finished.
+    expect(add).toHaveBeenLastCalledWith(pending);
 
     release();
     await flushed;
