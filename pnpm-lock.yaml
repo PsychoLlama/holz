@@ -228,7 +228,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -252,7 +252,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -270,7 +270,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -298,7 +298,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -325,7 +325,7 @@ importers:
         version: 1.66.1
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -349,7 +349,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -373,7 +373,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -413,7 +413,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -434,7 +434,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -458,7 +458,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       rolldown-plugin-dts:
         specifier: ^0.31.0
-        version: 0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
+        version: 0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2)
       typescript:
         specifier: ^7.0.0
         version: 7.1.2
@@ -3667,15 +3667,15 @@ packages:
     resolution: {integrity: sha512-l+sSefzHpj5qimhFSE5a8nufZYAM3sBSVMAPtYkmC+4EH2anSGaEMXSD0izRQbu9nfyQ9y5JrVmp7E8oZrUjvA==}
     engines: {node: '>=8'}
 
-  rolldown-plugin-dts@0.31.2:
-    resolution: {integrity: sha512-hkHUdnHC+nRv8TpREYB4UPWIKfRQYv0R5QD8owJwFes+NFqLY86AZTv1uBqg64xZdoYKcEW5HJ7hCfVIjFNTjQ==}
+  rolldown-plugin-dts@0.31.3:
+    resolution: {integrity: sha512-LpBw1Svo9yx/MTzo5zeFpnmsFCpmMm+3Iq+/lYVoV83XTpEtjElcoSdmcAVuXRYP4UU6MynvISdmPw5Fl6gQSg==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     peerDependencies:
       '@volar/typescript': ~2.4.0
       '@vue/language-core': ^3.2.0
       rolldown: ^1.5.0
-      tsrs: '*'
-      typescript: ^5.0.0 || ^6.0.0 || ~7.0.0 || ~7.1.0-0 || ~7.1.1-0
+      tsrs: ~7.1.0
+      typescript: ^5.0.0 || ^6.0.0 || ~7.0.0 || ~7.1.0
       vue-tsc: ^3.2.0
     peerDependenciesMeta:
       '@volar/typescript':
@@ -7563,7 +7563,7 @@ snapshots:
       onetime: 5.1.2
       signal-exit: 3.0.7
 
-  rolldown-plugin-dts@0.31.2(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2):
+  rolldown-plugin-dts@0.31.3(@volar/typescript@2.4.28(typescript@7.1.2))(rolldown@1.5.0)(typescript@7.1.2):
     dependencies:
       get-tsconfig: 5.0.0-beta.7
       obug: 3.0.0
