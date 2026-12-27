@@ -8,6 +8,8 @@ Packages use [fixed-mode versioning](https://lerna.js.org/docs/features/version-
 
 ## [UNRELEASED]
 
+## [0.12.0] - 2026-12-27
+
 ### Added
 
 - `[@holz/idb-backend]` New package: persist logs to IndexedDB.
@@ -236,7 +238,8 @@ Packages use [fixed-mode versioning](https://lerna.js.org/docs/features/version-
 - `[@holz/core]` Initial release.
 - `[@holz/logger]` Initial release.
 
-[UNRELEASED]: https://github.com/PsychoLlama/holz/compare/v0.11.1...HEAD
+[UNRELEASED]: https://github.com/PsychoLlama/holz/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/PsychoLlama/holz/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/PsychoLlama/holz/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/PsychoLlama/holz/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/PsychoLlama/holz/compare/v0.9.1...v0.10.0
